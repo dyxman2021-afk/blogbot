@@ -46,6 +46,8 @@ ai = AsyncOpenAI(api_key=PROXYAPI_KEY, base_url=BASE_URL)
 
 # Последний запрос и черновик — чтобы можно было переписать или поправить
 last = {"idea": None, "draft": None, "opts": None}
+# Настройки из студии, которые ждут голосового
+pending = {"opts": None}
 
 STUDIO_KB = ReplyKeyboardMarkup(
     keyboard=[[KeyboardButton(text="✨ Студия постов", web_app=WebAppInfo(url=WEBAPP_URL))]],
@@ -222,6 +224,10 @@ async def from_studio(message: Message):
     except (ValueError, TypeError):
         await message.answer("Не смог прочитать данные из студии, попробуй ещё раз.")
         return
+    if data.get("mode") == "voice":
+        pending["opts"] = data
+        await message.answer("🎤 Жду голосовое — запиши мысль, и я сделаю текст с настройками из студии.")
+        return
     idea = (data.get("idea") or "").strip()
     if not idea:
         await message.answer("Студия прислала пустую мысль 🤔")
@@ -254,6 +260,10 @@ async def voice(message: Message):
         await message.answer(f"Не смог распознать голосовое: {e}")
         return
     await message.answer(f"Распознал: {text}")
+    if pending["opts"]:
+        opts, pending["opts"] = pending["opts"], None
+        await make_and_send(message, text, opts)
+        return
     await handle_text(message, text)
 
 

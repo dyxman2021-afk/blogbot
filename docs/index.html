@@ -35,7 +35,15 @@
   textarea { width: 100%; min-height: 140px; resize: none; border: 0; outline: 0; background: transparent;
     color: var(--text); font: inherit; font-size: 17px; }
   textarea::placeholder { color: var(--hint); }
-  .counter { text-align: right; font-size: 12px; color: var(--hint); margin-top: 6px; }
+  .counter { font-size: 12px; color: var(--hint); }
+  .tools { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; gap: 10px; }
+  .mic { display: flex; align-items: center; gap: 8px; border: 0; border-radius: 999px; padding: 10px 16px 10px 12px;
+    background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .mic .dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-text); font-size: 15px; }
+  .mic.rec { background: color-mix(in srgb, #ff4d6d 18%, transparent); }
+  .mic.rec .dot { background: #ff4d6d; animation: pulse 1.2s ease-out infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,77,109,.55); } 100% { box-shadow: 0 0 0 14px rgba(255,77,109,0); } }
+  .note { font-size: 13px; color: var(--hint); margin: 10px 2px 0; display: none; }
 
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { border: 1.5px solid color-mix(in srgb, var(--hint) 35%, transparent); background: transparent; color: var(--text);
@@ -72,7 +80,11 @@
   <div class="card">
     <p class="label">Мысль</p>
     <textarea id="idea" maxlength="3000" placeholder="Например: почему большинство прогревов в ботах не продают, и что я делаю иначе…"></textarea>
-    <div class="counter"><span id="count">0</span> / 3000</div>
+    <div class="tools">
+      <button class="mic" id="mic"><span class="dot">🎤</span><span id="micText">Надиктовать</span></button>
+      <div class="counter"><span id="count">0</span> / 3000</div>
+    </div>
+    <p class="note" id="note"></p>
   </div>
 
   <div class="card">
@@ -175,6 +187,63 @@
     if (tg && tg.sendData) { tg.sendData(payload); }
     else { alert("Открой студию через кнопку в боте"); }
   }
+
+  // ---------- диктовка ----------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const mic = document.getElementById("mic");
+  const micText = document.getElementById("micText");
+  const note = document.getElementById("note");
+  let rec = null, recording = false, base = "";
+
+  function settings() {
+    return { format: state.format, tone: state.tone, length: state.length,
+      emoji: document.getElementById("emoji").checked, cta: document.getElementById("cta").checked };
+  }
+
+  function voiceViaBot() {
+    // Диктовка в этом Telegram недоступна — пусть бот примет обычное голосовое
+    if (tg && tg.sendData) {
+      tg.sendData(JSON.stringify(Object.assign({ mode: "voice" }, settings())));
+    } else {
+      note.textContent = "Открой студию в Telegram, чтобы записать голосовое.";
+      note.style.display = "block";
+    }
+  }
+
+  function stopRec() {
+    recording = false; mic.classList.remove("rec"); micText.textContent = "Надиктовать";
+    try { rec && rec.stop(); } catch (e) {}
+  }
+
+  mic.addEventListener("click", () => {
+    haptic();
+    if (recording) { stopRec(); return; }
+    if (!SR) { voiceViaBot(); return; }
+    try {
+      rec = new SR();
+      rec.lang = "ru-RU"; rec.continuous = true; rec.interimResults = true;
+      base = idea.value ? idea.value.replace(/\s*$/, " ") : "";
+      rec.onresult = e => {
+        let finalText = "", interim = "";
+        for (let i = 0; i < e.results.length; i++) {
+          const t = e.results[i][0].transcript;
+          e.results[i].isFinal ? finalText += t : interim += t;
+        }
+        idea.value = (base + finalText + interim).slice(0, 3000); update();
+      };
+      rec.onerror = e => {
+        stopRec();
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") { voiceViaBot(); }
+        else if (e.error !== "no-speech" && e.error !== "aborted") {
+          note.textContent = "Не получилось распознать. Попробуй ещё раз или запиши голосовое боту.";
+          note.style.display = "block";
+        }
+      };
+      rec.onend = () => { if (recording) stopRec(); };
+      rec.start();
+      recording = true; mic.classList.add("rec"); micText.textContent = "Стоп"; note.style.display = "none";
+    } catch (e) { stopRec(); voiceViaBot(); }
+  });
 
   if (tg && tg.MainButton && tg.initData !== undefined) {
     tg.MainButton.onClick(send);
