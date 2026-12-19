@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Студия постов</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #0f1115);
+    --card: var(--tg-theme-secondary-bg-color, #181b22);
+    --text: var(--tg-theme-text-color, #f3f4f6);
+    --hint: var(--tg-theme-hint-color, #8b919e);
+    --accent: var(--tg-theme-button-color, #7c6cff);
+    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+  .wrap { padding: 20px 16px 120px; max-width: 560px; margin: 0 auto; }
+
+  .hero { position: relative; padding: 22px 20px; border-radius: 24px; overflow: hidden;
+    background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--accent) 55%, transparent), transparent 60%),
+                radial-gradient(120% 140% at 100% 100%, color-mix(in srgb, #ff7ab6 40%, transparent), transparent 60%),
+                var(--card); margin-bottom: 18px; }
+  .hero h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.02em; }
+  .hero p { margin: 0; color: color-mix(in srgb, var(--text) 75%, transparent); font-size: 15px; }
+  .hero .spark { position: absolute; right: 16px; top: 14px; font-size: 30px; animation: float 4s ease-in-out infinite; }
+  @keyframes float { 50% { transform: translateY(-6px) rotate(8deg); } }
+
+  .card { background: var(--card); border-radius: var(--radius); padding: 16px; margin-bottom: 14px; }
+  .label { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--hint); margin: 0 0 10px; font-weight: 600; }
+
+  textarea { width: 100%; min-height: 140px; resize: none; border: 0; outline: 0; background: transparent;
+    color: var(--text); font: inherit; font-size: 17px; }
+  textarea::placeholder { color: var(--hint); }
+  .counter { text-align: right; font-size: 12px; color: var(--hint); margin-top: 6px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1.5px solid color-mix(in srgb, var(--hint) 35%, transparent); background: transparent; color: var(--text);
+    padding: 9px 14px; border-radius: 999px; font: inherit; font-size: 15px; cursor: pointer; transition: all .18s ease; }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); transform: scale(1.03); }
+
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .row + .row { margin-top: 14px; padding-top: 14px; border-top: 1px solid color-mix(in srgb, var(--hint) 18%, transparent); }
+  .row span { font-size: 16px; }
+  .row small { display: block; color: var(--hint); font-size: 13px; }
+  .switch { position: relative; width: 50px; height: 30px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch i { position: absolute; inset: 0; border-radius: 999px; background: color-mix(in srgb, var(--hint) 35%, transparent); transition: .2s; }
+  .switch i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: .2s; }
+  .switch input:checked + i { background: var(--accent); }
+  .switch input:checked + i::after { transform: translateX(20px); }
+
+  .ideas { display: grid; gap: 8px; }
+  .idea { text-align: left; border: 0; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text);
+    padding: 12px 14px; border-radius: 14px; font: inherit; font-size: 15px; cursor: pointer; }
+
+  .fallback { position: fixed; left: 16px; right: 16px; bottom: 20px; padding: 16px; border: 0; border-radius: 16px;
+    background: var(--accent); color: var(--accent-text); font: inherit; font-weight: 600; font-size: 17px; display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="spark">✨</div>
+    <h1>Студия постов</h1>
+    <p>Кинь мысль, выбери настроение — получишь готовый пост в своём стиле.</p>
+  </div>
+
+  <div class="card">
+    <p class="label">Мысль</p>
+    <textarea id="idea" maxlength="3000" placeholder="Например: почему большинство прогревов в ботах не продают, и что я делаю иначе…"></textarea>
+    <div class="counter"><span id="count">0</span> / 3000</div>
+  </div>
+
+  <div class="card">
+    <p class="label">Что сделать</p>
+    <div class="chips" data-group="format">
+      <button class="chip on" data-v="post">📝 Пост</button>
+      <button class="chip" data-v="hooks">🎣 5 заголовков</button>
+      <button class="chip" data-v="series">🧵 Серия из 3 постов</button>
+      <button class="chip" data-v="stories">📱 Текст для сторис</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <p class="label">Настроение</p>
+    <div class="chips" data-group="tone">
+      <button class="chip on" data-v="live">😎 Живо</button>
+      <button class="chip" data-v="expert">🧠 Экспертно</button>
+      <button class="chip" data-v="sell">💸 Продающе</button>
+      <button class="chip" data-v="story">📖 Историей</button>
+      <button class="chip" data-v="bold">🔥 Дерзко</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <p class="label">Длина</p>
+    <div class="chips" data-group="length">
+      <button class="chip" data-v="short">Коротко</button>
+      <button class="chip on" data-v="medium">Средне</button>
+      <button class="chip" data-v="long">Лонгрид</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div><span>Эмодзи</span><small>Немного, по делу</small></div>
+      <label class="switch"><input type="checkbox" id="emoji"><i></i></label>
+    </div>
+    <div class="row">
+      <div><span>Призыв в конце</span><small>Вопрос или действие для читателя</small></div>
+      <label class="switch"><input type="checkbox" id="cta" checked><i></i></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <p class="label">Нет идей? Возьми одну</p>
+    <div class="ideas">
+      <button class="idea">Ошибка, которую я сам совершал в начале и что она мне стоила</button>
+      <button class="idea">Разбор: как выглядит прогрев, который реально продаёт</button>
+      <button class="idea">Что я понял за последний месяц работы с клиентами</button>
+      <button class="idea">Миф в моей нише, с которым я не согласен</button>
+    </div>
+  </div>
+</div>
+
+<button class="fallback" id="fallback">✨ Написать</button>
+
+<script>
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const state = { format: "post", tone: "live", length: "medium" };
+  const idea = document.getElementById("idea");
+  const count = document.getElementById("count");
+
+  if (tg) { tg.ready(); tg.expand(); }
+
+  function haptic(kind) { try { tg && tg.HapticFeedback.selectionChanged(); } catch (e) {} }
+
+  document.querySelectorAll(".chips").forEach(group => {
+    group.addEventListener("click", e => {
+      const chip = e.target.closest(".chip");
+      if (!chip) return;
+      group.querySelectorAll(".chip").forEach(c => c.classList.remove("on"));
+      chip.classList.add("on");
+      state[group.dataset.group] = chip.dataset.v;
+      haptic();
+    });
+  });
+
+  document.querySelectorAll(".idea").forEach(b => b.addEventListener("click", () => {
+    idea.value = b.textContent; update(); haptic(); idea.focus();
+  }));
+
+  function update() {
+    count.textContent = idea.value.length;
+    const ok = idea.value.trim().length > 0;
+    if (tg && tg.MainButton) {
+      tg.MainButton.setText("✨ Написать");
+      ok ? tg.MainButton.show() : tg.MainButton.hide();
+    }
+  }
+  idea.addEventListener("input", update);
+
+  function send() {
+    const text = idea.value.trim();
+    if (!text) { try { tg.HapticFeedback.notificationOccurred("error"); } catch (e) {} return; }
+    const payload = JSON.stringify({
+      idea: text, format: state.format, tone: state.tone, length: state.length,
+      emoji: document.getElementById("emoji").checked,
+      cta: document.getElementById("cta").checked
+    });
+    if (tg && tg.sendData) { tg.sendData(payload); }
+    else { alert("Открой студию через кнопку в боте"); }
+  }
+
+  if (tg && tg.MainButton && tg.initData !== undefined) {
+    tg.MainButton.onClick(send);
+  } else {
+    const fb = document.getElementById("fallback");
+    fb.style.display = "block"; fb.onclick = send;
+  }
+  update();
+</script>
+</body>
+</html>

@@ -19,7 +19,7 @@ from pathlib import Path
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import Message
+from aiogram.types import KeyboardButton, Message, ReplyKeyboardMarkup, WebAppInfo
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 
@@ -32,6 +32,7 @@ OWNER_FILE = Path(__file__).parent / "data" / "owner.txt"
 MODEL = os.getenv("MODEL", "anthropic/claude-sonnet-5-5")
 STT_MODEL = os.getenv("STT_MODEL", "openai/whisper-1")
 BASE_URL = os.getenv("BASE_URL", "https://api.proxyapi.ru/v1")
+WEBAPP_URL = os.getenv("WEBAPP_URL", "https://dyxman2021-afk.github.io/blogbot/")
 
 DATA_DIR = Path(__file__).parent / "data"
 DATA_DIR.mkdir(exist_ok=True)
@@ -44,7 +45,31 @@ dp = Dispatcher()
 ai = AsyncOpenAI(api_key=PROXYAPI_KEY, base_url=BASE_URL)
 
 # Последний запрос и черновик — чтобы можно было переписать или поправить
-last = {"idea": None, "draft": None}
+last = {"idea": None, "draft": None, "opts": None}
+
+STUDIO_KB = ReplyKeyboardMarkup(
+    keyboard=[[KeyboardButton(text="✨ Студия постов", web_app=WebAppInfo(url=WEBAPP_URL))]],
+    resize_keyboard=True,
+)
+
+FORMATS = {
+    "post": "Напиши один готовый пост.",
+    "hooks": "Придумай 5 разных цепляющих заголовков/первых строк для поста на эту тему. Пронумеруй.",
+    "series": "Напиши серию из 3 связанных постов на эту тему. Раздели их строкой «———». Каждый пост должен цеплять к следующему.",
+    "stories": "Напиши текст для 4–6 сторис: коротко, по одной мысли на сторис, пронумеруй. В конце — что поставить на последнюю сторис (опрос, вопрос, ссылка).",
+}
+TONES = {
+    "live": "Тон живой и разговорный, как будто рассказываешь другу.",
+    "expert": "Тон экспертный и уверенный: конкретика, примеры, без воды.",
+    "sell": "Тон продающий, но без давления: боль читателя → решение → почему это работает.",
+    "story": "Подай через историю: ситуация, поворот, вывод.",
+    "bold": "Тон дерзкий и прямой: смелая позиция, можно спорить с привычными мнениями.",
+}
+LENGTHS = {
+    "short": "Длина: коротко, до 500 знаков.",
+    "medium": "Длина: средняя, примерно 800–1500 знаков.",
+    "long": "Длина: лонгрид, до 3000 знаков, с подзаголовками или абзацами-блоками.",
+}
 
 
 # ---------- хранение примеров стиля ----------
@@ -89,8 +114,18 @@ async def ask_ai(messages: list[dict]) -> str:
     return resp.choices[0].message.content.strip()
 
 
-async def write_post(idea: str) -> str:
-    return await ask_ai([{"role": "user", "content": f"Напиши пост по этой мысли:\n\n{idea}"}])
+async def write_post(idea: str, opts: dict | None = None) -> str:
+    if not opts:
+        return await ask_ai([{"role": "user", "content": f"Напиши пост по этой мысли:\n\n{idea}"}])
+    parts = [
+        FORMATS.get(opts.get("format"), FORMATS["post"]),
+        TONES.get(opts.get("tone"), TONES["live"]),
+        LENGTHS.get(opts.get("length"), LENGTHS["medium"]),
+        "Эмодзи можно, немного и по делу." if opts.get("emoji") else "Без эмодзи.",
+        "В конце добавь призыв: вопрос к читателю или действие." if opts.get("cta") else "Без призыва в конце.",
+    ]
+    task = " ".join(parts)
+    return await ask_ai([{"role": "user", "content": f"{task}\n\nМысль автора:\n{idea}"}])
 
 
 async def edit_post(draft: str, instruction: str) -> str:
@@ -132,10 +167,12 @@ async def start(message: Message):
     if not is_owner(message):
         return
     await message.answer(
-        "Привет! Кидай мысль текстом или голосовым — сделаю пост.\n\n"
+        "Привет! Кидай мысль текстом или голосовым — сделаю пост.\n"
+        "Или открой ✨ Студию постов кнопкой внизу — там можно выбрать формат и настроение.\n\n"
         "Чтобы я писал как ты, перешли мне 10–20 своих лучших постов из канала.\n"
         "Правки: ответь на черновик (reply) и напиши, что поменять.\n"
-        "/again — переписать заново\n/style — сколько примеров стиля\n/clearstyle — очистить примеры"
+        "/again — переписать заново\n/style — сколько примеров стиля\n/clearstyle — очистить примеры",
+        reply_markup=STUDIO_KB,
     )
 
 
@@ -159,20 +196,37 @@ async def again(message: Message):
     if not last["idea"]:
         await message.answer("Пока нечего переписывать — сначала пришли мысль.")
         return
-    await make_and_send(message, last["idea"])
+    await make_and_send(message, last["idea"], last["opts"])
 
 
-async def make_and_send(message: Message, idea: str):
+async def make_and_send(message: Message, idea: str, opts: dict | None = None):
     wait = await message.answer("Пишу…")
     try:
-        post = await write_post(idea)
+        post = await write_post(idea, opts)
     except Exception as e:
         logging.exception("AI error")
         await wait.edit_text(f"Не получилось: {e}")
         return
-    last["idea"], last["draft"] = idea, post
+    last["idea"], last["draft"], last["opts"] = idea, post, opts
     await wait.delete()
     await message.answer(post)
+
+
+@dp.message(F.web_app_data)
+async def from_studio(message: Message):
+    """Данные из мини-приложения «Студия постов»."""
+    if not is_owner(message):
+        return
+    try:
+        data = json.loads(message.web_app_data.data)
+    except (ValueError, TypeError):
+        await message.answer("Не смог прочитать данные из студии, попробуй ещё раз.")
+        return
+    idea = (data.get("idea") or "").strip()
+    if not idea:
+        await message.answer("Студия прислала пустую мысль 🤔")
+        return
+    await make_and_send(message, idea, data)
 
 
 @dp.message(F.forward_origin)
